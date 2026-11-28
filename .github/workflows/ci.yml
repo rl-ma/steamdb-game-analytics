@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -57,3 +57,71 @@ jobs:
 
       - name: Run unit tests
         run: pytest -m "not integration" -v
+
+  integration-test:
+    name: integration-test
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mlops
+          POSTGRES_PASSWORD: mlops_ci_password
+          POSTGRES_DB: steam_mlops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U mlops -d steam_mlops"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13.3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.3"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements*.txt
+            api/requirements.txt
+            simulator/requirements.txt
+
+      - name: Install integration test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -r simulator/requirements.txt
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build simulator container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: simulator/Dockerfile
+          load: true
+          tags: steam-ci/simulator:test
+          cache-from: |
+            type=gha,scope=simulator
+            type=gha,scope=ci-simulator
+          cache-to: type=gha,mode=max,scope=ci-simulator
+
+      - name: Validate docker-compose.yml (when present)
+        run: |
+          if [ -f docker-compose.yml ]; then
+            POSTGRES_USER=mlops POSTGRES_PASSWORD=mlops_ci_password POSTGRES_DB=steam_mlops \
+              docker compose config --quiet
+          else
+            echo "docker-compose.yml not present yet; skipping compose validation."
+          fi
+
+      - name: Run end-to-end integration tests
+        env:
+          INTEGRATION_SIMULATOR_IMAGE: steam-ci/simulator:test
+          INTEGRATION_DATABASE_URL: postgresql://mlops:mlops_ci_password@127.0.0.1:5432/steam_mlops
+        run: pytest tests/integration -m integration -v
