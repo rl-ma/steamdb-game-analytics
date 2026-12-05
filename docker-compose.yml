@@ -88,7 +88,48 @@ services:
     ports:
       - "9090:9090"
 
+  # Prefect server: UI and API on http://localhost:4200
+  prefect:
+    build:
+      context: .
+      dockerfile: docker/prefect/Dockerfile
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    ports:
+      - "4200:4200"
+    volumes:
+      - prefect_data:/root/.prefect
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Serves the training flow as deployment steam-training/retrain; trains once if no @champion exists
+  trainer:
+    build:
+      context: .
+      dockerfile: docker/prefect/Dockerfile
+    command: python -m steam_mlops.flow
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+      PREFECT_LOGGING_EXTRA_LOGGERS: steam_mlops
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      TRAIN_ON_START: "true"
+    volumes:
+      - training_data:/app/data  # keeps the 600 MB dataset between restarts
+    depends_on:
+      prefect:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   mlflow_artifacts:
   prometheus_data:
+  prefect_data:
+  training_data:
