@@ -1,0 +1,11 @@
+# Keep the build context small (the raw Steam data alone is ~600 MB)
+.git
+.venv
+venv
+data
+mlruns
+mlartifacts
+*.db
+monitoring/reports
+**/__pycache__
+.env
