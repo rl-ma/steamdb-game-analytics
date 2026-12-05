@@ -1,0 +1,10 @@
+# Loads every dashboard JSON in this folder on startup
+apiVersion: 1
+
+providers:
+  - name: steam-mlops
+    folder: Steam MLOps
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
