@@ -82,7 +82,9 @@ services:
 
   # Prediction form (Streamlit) on http://localhost:8501, calls the API
   frontend:
-    build: ./frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     environment:
       API_URL: http://api:8000
     ports:
