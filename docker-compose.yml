@@ -42,6 +42,44 @@ services:
       postgres:
         condition: service_healthy
 
+  # Model API: serves models:/steam-staying-power@champion, logs predictions to Postgres
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
+  # Traffic simulator: replays games against the API and writes true labels.
+  # Drift on: DRIFT=on docker compose up -d simulator  (or: docker compose exec simulator sh -c 'echo on > /tmp/drift.flag')
+  simulator:
+    build:
+      context: .
+      dockerfile: simulator/Dockerfile
+    environment:
+      API_URL: http://api:8000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DRIFT: ${DRIFT:-off}
+      DRIFT_FLAG_FILE: /tmp/drift.flag
+      INTERVAL_SEC: ${INTERVAL_SEC:-0.5}
+    depends_on:
+      api:
+        condition: service_healthy
+
   prometheus:
     image: prom/prometheus:v2.53.0
     volumes:
