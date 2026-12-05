@@ -19,11 +19,20 @@ Among Steam games that became hits (500+ reviews, released 2019–2023), we pred
 
 ## Repository contents
 
-| File | What it is |
+| Path | What it is |
 |---|---|
-| `steam_staying_power.ipynb` | The full project notebook (all five checklist sections, with outputs) |
-| `README.md` | This file: summary of each section |
+| `steam_staying_power.ipynb` | The full data science notebook (all five checklist sections, with outputs) |
 | `Steam_Staying_Power.pptx` | Presentation slides |
+| `src/steam_mlops/` | Training package and the Prefect training flow |
+| `api/` | FastAPI model service |
+| `frontend/` | Streamlit prediction form |
+| `simulator/` | Traffic simulator with the drift switch |
+| `monitoring/` | Evidently drift monitoring job |
+| `docker/` | Dockerfiles and config for MLflow, Postgres, Prometheus, Grafana and Prefect |
+| `docker-compose.yml` | Starts the whole system |
+| `docs/` | Training notes and demo screenshots |
+| `tests/` | Unit and integration tests |
+| `.github/workflows/` | CI and CD pipelines |
 
 ## How to run
 
@@ -37,7 +46,7 @@ Libraries: pandas, numpy, scikit-learn, matplotlib (all preinstalled in Colab).
 
 ## Problem
 
-We predict which Steam hit games keep their players years after launch, using only launch-day information. We now serve that model as a Dockerized MLOps system with a prediction form, an API, experiment tracking, monitoring and automatic retraining.
+Among Steam games that became hits, we predict which ones still have more players than expected for their size and age years after launch, using only launch-day information. This repository turns that model into a small production-style system: a prediction form, a model API, experiment tracking, drift monitoring, and automatic retraining, all started with one `docker compose up`.
 
 ## Architecture
 
@@ -45,62 +54,206 @@ We predict which Steam hit games keep their players years after launch, using on
 flowchart LR
     user([User]) --> frontend["frontend<br/>Streamlit :8501"]
     frontend -->|POST /predict| api["api<br/>FastAPI :8000"]
-    api -->|load champion model at startup| mlflow["mlflow :5000"]
+    api -->|load champion model| mlflow["mlflow :5000"]
     api -->|log predictions| postgres[("postgres :5432")]
     mlflow -->|backend store| postgres
     simulator["simulator"] -->|send test games| api
     simulator -->|true labels| postgres
     monitoring["monitoring<br/>Evidently"] -->|read predictions and labels| postgres
     monitoring -->|write drift_metrics| postgres
+    monitoring -->|drift detected: start retrain| prefect["prefect :4200"]
+    trainer["trainer<br/>training flow"] -->|serves steam-training/retrain| prefect
+    trainer -->|register new champion| mlflow
     prometheus["prometheus :9090"] -->|scrape /metrics| api
     grafana["grafana :3000"] --> prometheus
     grafana --> postgres
-    grafana -->|drift alert triggers retraining| prefect["prefect :4200<br/>training flow"]
-    prefect -->|register new champion| mlflow
+    gh["GitHub Actions<br/>CI and CD"] -->|lint, tests, build images| ghcr["GHCR images"]
 ```
 
 ### Services
 
-| Service | Port | Owner | What it does |
-|---|---|---|---|
-| mlflow | 5000 | Mohamed, Ishaan | Tracks experiments and holds `steam-staying-power@champion` |
-| prefect | 4200 | Ishaan | Runs the training and retraining flow |
-| api | 8000 | Irene | `POST /predict`, `GET /health`, `GET /metrics` |
-| frontend | 8501 | Montse | Prediction form that calls the API |
-| postgres | 5432 | Mohamed | Tables `predictions`, `ground_truth`, `drift_metrics` |
-| monitoring | none | Miles | Runs Evidently on a schedule |
-| simulator | none | Ruilei | Replays test games; `DRIFT=on` shifts the inputs |
-| prometheus | 9090 | Mohamed | Scrapes the API's `/metrics` |
-| grafana | 3000 | Miles | Dashboards and alerts |
-
-
-## Team and ownership
-
-| Member | Owns |
-|---|---|
-| Ruilei Ma | Repo, CI/CD, traffic simulator |
-| Ishaan Khanna | Training pipeline, MLflow, Prefect |
-| Irene Wang | Model API |
-| Montserrat Balleza Velazquez | Frontend, README |
-| Mohamed Guessous | Docker Compose, infrastructure |
-| Miles Koseleci-Vieira | Drift monitoring, Grafana |
-
+| Service | Port | What it does |
+|---|---|---|
+| frontend | 8501 | Streamlit form: enter a game, get the chance it keeps its players |
+| api | 8000 | `POST /predict`, `GET /health`, `GET /metrics`; serves the `@champion` model and logs every prediction to Postgres |
+| mlflow | 5000 | Experiment tracking and model registry (`steam-staying-power@champion`) |
+| prefect | 4200 | Runs the training and retraining flow |
+| trainer | none | Serves the flow as `steam-training/retrain` and trains once on first start if no champion exists |
+| postgres | 5432 | Tables `predictions`, `ground_truth` and `drift_metrics` (also MLflow's backend store) |
+| simulator | none | Replays test games against the API; `DRIFT=on` shifts the inputs and true labels are stored |
+| monitoring | none | Evidently drift check on recent predictions every minute; starts a retrain when drift is high |
+| prometheus | 9090 | Scrapes the API's `/metrics` |
+| grafana | 3000 | Dashboards and the drift alert, provisioned from code |
 
 ## Setup
-s
-Coming soon. The final version will explain how to copy `.env.example` to `.env`, start everything with `docker compose up`, and shut it down again.
+
+**You need:** Git and Docker Desktop (with Docker Compose). The first start downloads the training dataset (about 600 MB), so allow a few minutes and some disk space.
+
+1. Clone the repository and open it:
+
+   ```
+   git clone https://github.com/rl-ma/steamdb-game-analytics.git
+   cd steamdb-game-analytics
+   ```
+
+2. Create your settings file and choose real passwords inside it (`.env` is ignored by Git):
+
+   ```
+   cp .env.example .env
+   ```
+
+   On Windows PowerShell use `Copy-Item .env.example .env`.
+
+3. Build and start everything:
+
+   ```
+   docker compose up --build -d
+   ```
+
+4. Check the services:
+
+   ```
+   docker compose ps
+   ```
+
+5. On the first start, the `trainer` service trains the model and registers it as `@champion`. Follow it with:
+
+   ```
+   docker compose logs -f trainer
+   ```
+
+   Until it finishes, the API reports `model_ready: false` and the frontend says the model is not loaded yet. Check progress at http://localhost:8000/health.
+
+6. Open the tools:
+
+   | Tool | Address |
+   |---|---|
+   | Prediction form | http://localhost:8501 |
+   | API docs and health | http://localhost:8000/docs, http://localhost:8000/health |
+   | MLflow | http://localhost:5000 |
+   | Prefect | http://localhost:4200 |
+   | Grafana | http://localhost:3000 (user `admin`, password from `GF_SECURITY_ADMIN_PASSWORD` in `.env`) |
+   | Prometheus | http://localhost:9090 |
+
+## Drift demo
+
+The simulator sends normal traffic by default. Turning drift on shifts its inputs so the monitoring job should notice.
+
+1. **Before drift.** Leave the stack running for about 5 minutes and open the Grafana drift dashboard. It should show no drift and the alert as Normal.
+
+2. **Turn drift on.**
+
+   Mac, Linux or Git Bash:
+
+   ```
+   DRIFT=on docker compose up -d --force-recreate simulator
+   ```
+
+   Windows PowerShell:
+
+   ```
+   $env:DRIFT="on"; docker compose up -d --force-recreate simulator
+   ```
+
+3. **After drift.** Wait a few minutes. In Grafana the drifted columns rise and the alert fires. The monitoring job then starts a retraining run in Prefect, which registers a new model version in MLflow and moves `@champion` to it. The API picks it up without a restart (check `/health` for the new `model_version`).
+
+4. **Turn drift off again** by repeating step 2 with `DRIFT=off`.
+
+The drift threshold and check interval are set by `DRIFT_SHARE_THRESHOLD` and `MONITOR_INTERVAL_SEC` in `docker-compose.yml`.
+
+## Teardown
+
+Stop everything and delete all stored data (databases, model files, dashboards, the cached dataset):
+
+```
+docker compose down -v
+```
+
+To stop but keep the data, use `docker compose down`.
 
 ## Tools
 
-- MLflow: tracks experiments and holds the registered model
-- Prefect: runs the training and retraining flow
-- FastAPI: serves predictions
-- Streamlit: the prediction form
-- PostgreSQL: stores predictions, true labels and drift results
-- Evidently: measures data drift
-- Prometheus and Grafana: metrics, dashboards and alerts
-- Docker Compose: starts the whole system
-- GitHub Actions: CI/CD
+| Tool | What we use it for |
+|---|---|
+| MLflow | Tracks the 7 candidate training runs and holds the registered model with its `@champion` alias |
+| Prefect | Runs the training flow, and the retraining run that monitoring starts |
+| FastAPI | Serves predictions, validates the input and exposes request metrics |
+| Streamlit | The prediction form |
+| PostgreSQL | Stores predictions, true labels and drift results |
+| Evidently | Measures data drift and model performance on recent traffic |
+| Prometheus | Collects API request, latency and error metrics |
+| Grafana | Dashboards and the drift alert, defined as code |
+| Docker Compose | Starts the whole system with one command |
+| GitHub Actions | Lint, tests and Docker image builds on every change (CI/CD) |
+
+## Demo screenshots
+
+All screenshots come from one local `docker compose up --build` run on 4 December 2026.
+
+### The running stack
+
+![All services up](docs/screenshots/01-docker-compose-ps-all-services-up.png)
+
+*`docker compose ps`: every service is up.*
+
+![Prediction form](docs/screenshots/00-frontend-prediction.jpeg)
+
+*The frontend returns a real prediction from the running stack (here served by model version 2, after the drift-triggered retrain).*
+
+### Training and model registry
+
+![Initial training](docs/screenshots/02-trainer-log-initial-training-champion-v1.png)
+
+*The trainer's first run registers `steam-staying-power` version 1.*
+
+![Prefect training run](docs/screenshots/04-prefect-initial-training-run.png)
+
+*Prefect: the initial training flow run completed.*
+
+![MLflow runs](docs/screenshots/05-mlflow-7-experiment-runs.png)
+
+*MLflow: the 7 candidate runs in the `steam-staying-power` experiment.*
+
+![MLflow registry v1](docs/screenshots/06-mlflow-registry-v1-champion.png)
+
+*MLflow registry: version 1 carries the `@champion` alias and its tags (CV PR-AUC 0.598, decision threshold 0.28).*
+
+![API serving v1](docs/screenshots/03-api-health-model-v1.png)
+
+*The API's `/health` reports `model_ready: true` and serves version 1.*
+
+### Monitoring before and after drift
+
+![Grafana before drift](docs/screenshots/07-grafana-before-drift.png)
+
+*Grafana before drift: no drift, 0 drifted columns, alert Normal.*
+
+![Grafana API panels](docs/screenshots/08-grafana-api-prometheus-panels.png)
+
+*Grafana panels fed by Prometheus: request rate, latency (p50 and p95) and errors.*
+
+![Grafana after drift](docs/screenshots/09-grafana-after-drift-alert-firing.png)
+
+*Grafana after switching the simulator to `DRIFT=on`: drift detected (2 of 19 columns), alert firing, and PR-AUC and F1 fall on labelled predictions.*
+
+### Automatic retraining
+
+![Prefect retrain](docs/screenshots/10-prefect-drift-triggered-retrain.png)
+
+*Prefect: a second flow run, started automatically by the monitoring job after the drift alert.*
+
+![MLflow registry v2](docs/screenshots/11-mlflow-registry-v2-champion-after-retrain.png)
+
+*MLflow registry: the retrain registered version 2 and moved `@champion` to it.*
+
+![API serving v2](docs/screenshots/12-api-health-model-v2-after-retrain.png)
+
+*The API now serves version 2 without a restart.*
+
+### Notes on these numbers
+
+- The PR-AUC close to 0.99 on the dashboard is high because the simulator replays games the model saw during training. The honest held-out score is the test PR-AUC of 0.586 shown in the MLflow registry screenshot.
+- Version 2 has the same metrics as version 1 because retraining uses the same pinned dataset. The demo shows the mechanism: detect drift, retrain, and redeploy.
 
 ## 1. Frame the problem
 - **Objective:** help developers and publishers understand which launch-day characteristics predict that a successful game keeps its players. That informs design choices and decisions about funding updates, DLC and sequels.
