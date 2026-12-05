@@ -1,0 +1,43 @@
+# Fires when the latest monitoring run has drift.
+# 0.05 matches DRIFT_SHARE_THRESHOLD in the monitoring job (1 of 19 columns = 0.053).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: drift
+    folder: Steam MLOps
+    interval: 1m
+    rules:
+      - uid: data-drift
+        title: Data drift detected
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: postgres
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: SELECT share_drifted FROM drift_metrics ORDER BY run_at DESC LIMIT 1
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: Incoming games have drifted from the training data
+          description: Share of drifted columns is above 0.05. The monitoring job starts a Prefect retrain.
+        labels:
+          severity: warning
