@@ -1,3 +1,6 @@
-# For the monitoring container (later). Evidently 0.7.23 doesn't work with pandas 3.
+# Monitoring container only. Evidently 0.7.23 doesn't work with pandas 3.
 evidently==0.7.23
 pandas>=2.2.3,<3
+numpy>=2.1.0
+scikit-learn>=1.6.0
+psycopg[binary]>=3.2.0,<4.0
