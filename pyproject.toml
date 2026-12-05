@@ -12,7 +12,7 @@ dependencies = [
     "numpy>=2.1.0",
     "scikit-learn>=1.6.0",
     "pyarrow>=18.0.0",
-    "mlflow>=3.18.0",
+    "mlflow==3.18.0",
     "skops>=0.16.0",
     "prefect==3.9.6",
 ]

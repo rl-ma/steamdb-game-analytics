@@ -80,7 +80,7 @@ services:
       prefect:
         condition: service_healthy
       mlflow:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres_data:
