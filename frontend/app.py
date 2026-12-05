@@ -80,14 +80,15 @@ def send_prediction(game):
 
 def show_result(result):
     """Turn the API response into a readable answer."""
-    probability = float(result["probability"])
-    percent = round(probability * 100)
-
     if not result.get("model_ready", True):
         st.warning(
-            "The trained model is not loaded yet, so this number is a placeholder. "
+            "The trained model is not loaded yet, so there is no real prediction. "
             "Wait for training to finish and try again."
         )
+        return
+
+    probability = float(result["probability"])
+    percent = round(probability * 100)
 
     if result.get("prediction"):
         st.success(f"Likely to keep its players: {percent}%")
@@ -95,11 +96,15 @@ def show_result(result):
         st.info(f"Unlikely to keep its players: {percent}% chance")
 
     st.progress(min(max(probability, 0.0), 1.0))
-    st.caption(
+
+    caption = (
         "The percentage is the model's estimated chance that this game keeps more players "
-        "than expected for its size and age. "
-        f"Model version: {result.get('model_version', 'unknown')}."
+        "than expected for its size and age."
     )
+    version = result.get("model_version")
+    if version:
+        caption += f" Model version: {version}."
+    st.caption(caption)
 
 
 st.set_page_config(page_title="Steam staying power", page_icon="🎮")
