@@ -2,3 +2,14 @@ fastapi>=0.115
 uvicorn>=0.34
 pydantic>=2.10
 prometheus-client>=0.21
+
+# Serving the MLflow model (same versions as training, so the model loads)
+mlflow==3.18.0
+scikit-learn>=1.6.0
+pandas>=2.2.3
+numpy>=2.1.0
+pyarrow>=18.0.0
+skops>=0.16.0
+
+# Logging predictions to Postgres
+psycopg[binary]>=3.2
