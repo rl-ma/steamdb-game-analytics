@@ -30,8 +30,12 @@ A full run takes about a minute after the download.
 | `src/steam_mlops/target.py` | The "lasting" label: more current players than expected for a game's size and release year (top 25% of its year), fitted on training data only |
 | `src/steam_mlops/features.py` | The input schema, feature engineering (`make_features`) and the scikit-learn pipeline |
 | `src/steam_mlops/train.py` | Trains 7 candidate models, logs each as an MLflow run, registers the best as `steam-staying-power@champion` |
+| `src/steam_mlops/flow.py` | The Prefect flow (`prepare-data` → `train-candidates` → `register-best`), served as deployment `steam-training/retrain` |
+| `src/steam_mlops/retrain.py` | Starts a retraining run through Prefect's REST API (used by monitoring; also a command-line tool) |
+| `docker/prefect/Dockerfile` | Image shared by the `prefect` server and the `trainer` service |
 | `scripts/make_sample_data.py` | Writes `tests/data/sample_games.csv` (300 rows) so tests and CI never need the big download |
 | `tests/test_training_code.py` | Starter unit tests: data validation, preprocessing, model vs. baseline, valid probabilities |
+| `tests/test_flow.py` | Flow runs its three steps in order; champion lookup; the retraining trigger's REST calls |
 
 ## The three pipeline steps
 
@@ -81,13 +85,35 @@ games are lasting by definition.
   the 2025 accessibility labels) are removed, and the target's regression and cutoffs are fitted on
   training data only.
 
+## Training and retraining with Prefect
+
+In docker compose, two services handle training:
+
+- **`prefect`** is the Prefect server. Its UI at http://localhost:4200 shows every training run and its steps.
+- **`trainer`** serves the flow as the deployment `steam-training/retrain`. When it starts and the registry
+  has no `@champion` yet, it starts one training run by itself (reason `initial`). The first run downloads
+  the ~600 MB dataset into the `training_data` volume, so it takes a few minutes.
+
+Each run retrains all 7 candidates, registers the best as a new model version and moves `@champion` to it.
+The API picks up the new version without a code change.
+
+To start a retraining run:
+
+- **From monitoring (automatic):** `from steam_mlops.retrain import trigger_retraining` then
+  `trigger_retraining(reason="drift")`. It reads `PREFECT_API_URL` (`http://prefect:4200/api` in compose).
+- **From a terminal:** `PREFECT_API_URL=http://localhost:4200/api python -m steam_mlops.retrain --reason demo`
+- **From the Prefect UI:** Deployments → `steam-training/retrain` → Run.
+
+The REST calls behind it, for code that cannot import this package:
+`GET {PREFECT_API_URL}/deployments/name/steam-training/retrain` (returns the deployment id), then
+`POST {PREFECT_API_URL}/deployments/{id}/create_flow_run` with `{"parameters": {"reason": "drift"}}`.
+
 ## For teammates
 
 - **Model API:** `mlflow.pyfunc.load_model("models:/steam-staying-power@champion")`, then
   `model.predict(df)[:, 1]` is P(lasting). Example inputs are in `tests/data/sample_games.csv`, and every
   logged model also stores an input example.
-- **Prefect flow:** wrap `prepare_data`, `train_candidates` and `register_best` with `@task`, and call them
-  from a `@flow`.
+- **Retraining trigger:** call `trigger_retraining()` from `steam_mlops.retrain` (see above).
 - **Traffic simulator / Evidently:** the held-out test set (`prepare_data()["X_test"]` and `["y_test"]`)
   is unseen data with known labels, so model performance can be measured on it.
 - **Tests:** build on `tests/test_training_code.py`; load `tests/data/sample_games.csv` instead of the full data.
