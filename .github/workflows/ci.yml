@@ -58,6 +58,31 @@ jobs:
       - name: Run unit tests
         run: pytest -m "not integration" -v
 
+  # Evidently needs pandas<3, so the drift tests get their own install (monitoring/requirements.txt)
+  drift-tests:
+    name: drift-tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13.3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.3"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements*.txt
+            monitoring/requirements.txt
+
+      - name: Install dependencies with Evidently
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -r monitoring/requirements.txt
+
+      - name: Run drift and monitoring tests
+        run: pytest tests/test_drift.py tests/test_monitoring.py -v
+
   integration-test:
     name: integration-test
     needs: [lint, test]
