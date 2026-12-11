@@ -1,19 +1,15 @@
-<p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="steam-staying-power: predict which Steam hits keep their players years after launch">
-</p>
+# Steam Staying Power
 
-<h3 align="center">Predict which Steam hits still hold their players years after launch</h3>
+**Predict which Steam hits still hold their players years after launch**
 
-<p align="center">
-  Size-adjusted player retention predicted purely from launch-day metadata — shipped as a full 10-service MLOps stack.<br>
-  MLflow · Prefect · FastAPI · Streamlit · PostgreSQL · Evidently · Prometheus · Grafana · Docker Compose
-</p>
+Size-adjusted player retention predicted purely from launch-day metadata — shipped as a full 10-service MLOps stack.  
+MLflow · Prefect · FastAPI · Streamlit · PostgreSQL · Evidently · Prometheus · Grafana · Docker Compose
 
-<br>
+---
 
-<p align="center">
-  <img src="./assets/readme/section-what.svg" width="100%" alt="01 What it does: launch-day metadata in, size-adjusted player retention out">
-</p>
+## 01 · What it does
+
+*Launch-day metadata in, size-adjusted player retention out.*
 
 <p align="center">
   <img src="./docs/screenshots/00-frontend-prediction.jpeg" width="100%" alt="Streamlit prediction form returning live model predictions from the running stack">
@@ -24,11 +20,11 @@
 - **Outperforms baselines cleanly.** A soft-voting ensemble of Random Forest, Logistic Regression, and Gradient Boosting reaches **`0.578` test PR-AUC** (vs. `0.258` random; **`48%`** of flagged games truly last — `1.9×` the base rate).
 - **Self-healing MLOps loop.** Switch `DRIFT=on` to watch Evidently detect feature drift, Grafana fire an alert, Prefect trigger retraining, MLflow promote `@champion` v2, and FastAPI hot-reload with zero downtime.
 
-<br>
+---
 
-<p align="center">
-  <img src="./assets/readme/section-how.svg" width="100%" alt="02 How it works: drift detection triggers automatic retraining and live redeployment">
-</p>
+## 02 · How it works
+
+*Drift detection triggers automatic retraining and live redeployment.*
 
 1. **Frame & clean the data.** Load FronkonGames' Steam Games Dataset (500+ reviews, released 2019–2023), drop idle games and post-launch leakage, and build a single training-only `ColumnTransformer` (80/20 split stratified by release year).
 2. **Train & register the champion.** Compare 9 model families with 5-fold CV, tune the top 3 via randomized search, and register the soft-voting ensemble (`CV PR-AUC 0.603`, threshold `0.28`) as `steam-staying-power@champion` in MLflow.
@@ -49,11 +45,11 @@ flowchart LR
     grafana --> postgres
 ```
 
-<br>
+---
 
-<p align="center">
-  <img src="./assets/readme/section-start.svg" width="100%" alt="03 Get started: boot the full 10-service MLOps stack with one docker compose up">
-</p>
+## 03 · Get started
+
+*Boot the full 10-service mlops stack with one docker compose up.*
 
 ### Option 1 · Run the full MLOps stack (Docker)
 
@@ -115,8 +111,6 @@ Montserrat Balleza Velazquez (`dev-Montsebllza`) · Mohamed Guessous (`guessous-
 
 </details>
 
-<br>
+---
 
-<p align="center">
-  INSY 684 · McGill Desautels MMA · Built with scikit-learn, MLflow, Prefect, Evidently &amp; Docker
-</p>
+*INSY 684 · McGill Desautels MMA · Built with scikit-learn, MLflow, Prefect, Evidently &amp; Docker*
